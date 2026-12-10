@@ -26,10 +26,20 @@ function heading(tag, text) {
   return title;
 }
 
+function destination(choice, path) {
+  if (!choice.target.startsWith('schluss-')) return choice.target;
+  const secondLife = path.some(item => item.scene === story.endingRouteScene);
+  return 'ende-' + ((secondLife ? 2 : 0) + Number(choice.target.slice(-1)));
+}
+
+function available(choice, path) {
+  return !choice.requires || path.some(item => item.scene === choice.requires);
+}
+
 function currentKey() {
   const last = history.at(-1);
   if (!last || view === 'result') return last?.scene || 'start';
-  return story.scenes[last.scene].choices[last.pick].target;
+  return destination(story.scenes[last.scene].choices[last.pick], history);
 }
 
 function persist() {
@@ -41,14 +51,19 @@ function restore() {
     const saved = JSON.parse(localStorage.getItem(saveKey));
     if (!saved || !['scene', 'result', 'ending'].includes(saved.view) || !Array.isArray(saved.history)) return;
     let key = 'start';
+    const prior = [];
     for (const item of saved.history) {
       if (item.scene !== key || !Number.isInteger(item.pick)) return;
       const choice = story.scenes[key]?.choices[item.pick];
-      if (!choice) return;
-      key = choice.target;
+      if (!choice || !available(choice, prior)) return;
+      prior.push(item);
+      key = destination(choice, prior);
     }
     if (saved.view === 'result' && !saved.history.length) return;
-    if (saved.view === 'ending' && !story.endings[key]) return;
+    if (saved.view === 'ending' && !story.endings[key]) {
+      if (!story.scenes[key]) return;
+      saved.view = 'scene'; // Earlier releases ended at what is now the second act.
+    }
     if (saved.view === 'scene' && !story.scenes[key]) return;
     history = saved.history;
     view = saved.view;
@@ -80,7 +95,7 @@ function journal() {
     const scene = story.scenes[item.scene];
     const choice = scene.choices[item.pick];
     const row = element('li');
-    row.append(element('strong',scene.place + ' · ' + choice.label), element('p',choice.result));
+    row.append(element('strong',choice.label), element('p',choice.result || story.scenes[choice.target]?.text));
     list.append(row);
   }
   if (!history.length) return element('p','Deine erste Entscheidung steht noch aus.');
@@ -94,7 +109,7 @@ function plate(index) {
   img.alt = story.images[index];
   img.width = 512;
   img.height = 512;
-  figure.append(img);
+  figure.append(img, element('figcaption', story.images[index]));
   return figure;
 }
 
@@ -107,8 +122,8 @@ function go(next) {
 function toolbar(chapter) {
   const bar = element('div','','toolbar');
   const progress = element('div','','progress');
-  progress.setAttribute('aria-label','Kapitel ' + chapter + ' von 6');
-  for (let i=1; i<=6; i++) progress.append(element('span','',i<=chapter?'on':''));
+  progress.setAttribute('aria-label','Kapitel ' + chapter + ' von ' + story.chapters);
+  for (let i=1; i<=story.chapters; i++) progress.append(element('span','',i<=chapter?'on':''));
   bar.append(progress,button('Dein Spielweg','quiet',()=>openPanel('Dein Spielweg',[journal()])));
   return bar;
 }
@@ -133,9 +148,9 @@ function render(focus = false) {
     body.append(element('p',story.period,'kicker'),title,element('p',story.subtitle,'subtitle'),
       element('p',story.intro,'copy'),element('p',story.role,'role'),button('Spiel beginnen →','primary',()=>go('scene')));
   } else if (view === 'ending') {
-    art = 5;
+    art = story.endArt;
     const ending = story.endings[currentKey()];
-    title = heading('h2', ending.title);
+    title = heading('h1', ending.title);
     body.append(element('p',story.title + ' · Epilog','kicker'),title,element('p',ending.text,'copy'));
     for (const item of history) {
       const echo = story.afterword?.[item.scene + ':' + item.pick];
@@ -149,14 +164,23 @@ function render(focus = false) {
     const scene = story.scenes[key];
     game.append(toolbar(scene.chapter));
     art = scene.art;
-    title = heading('h2',scene.title);
-    body.append(element('p','Kapitel ' + scene.chapter + ' / 6 · ' + scene.place,'kicker'),title);
+    title = heading('h1',scene.title);
+    body.append(element('p','Kapitel ' + scene.chapter + ' / ' + story.chapters + ' · ' + scene.place,'kicker'),title);
     const memory = recall(scene);
-    if (memory) body.append(element('p',memory,'context'));
+    if (memory) {
+      const previous = element('aside','','memory');
+      previous.append(element('small','Aus deinem Spielweg'),element('p',memory));
+      body.append(previous);
+    }
     body.append(element('p',scene.text,'copy'));
     if (view === 'scene') {
       scene.choices.forEach((choice,pick)=>{
-        const option = button(choice.label,'choice',()=>{history.push({scene:key,pick});go('result');});
+        if (!available(choice,history)) return;
+        const option = button(choice.label,'choice',()=>{
+          history.push({scene:key,pick});
+          go(choice.immediate ? 'scene' : 'result');
+        });
+        if (choice.requires) option.title = 'Durch deine frühere Entscheidung verfügbar';
         const arrow = element('span','→','arrow');
         arrow.setAttribute('aria-hidden','true');
         option.append(arrow);
@@ -166,7 +190,7 @@ function render(focus = false) {
       const chosen = scene.choices[history.at(-1).pick];
       const result = element('div','','result');
       result.append(element('strong',chosen.label),element('p',chosen.result));
-      const isEnd = Boolean(story.endings[chosen.target]);
+      const isEnd = Boolean(story.endings[destination(chosen,history)]);
       body.append(result,button(isEnd?'Zum Epilog →':'Weiter →','primary',()=>go(isEnd?'ending':'scene')));
     }
     const note = element('details');
@@ -180,6 +204,7 @@ function render(focus = false) {
     const target = view === 'result' ? body.querySelector('.result') : title;
     target.tabIndex = -1;
     target.focus({preventScroll:true});
+    if (view === 'result') target.scrollIntoView({block:'nearest'});
   }
 }
 
