@@ -1,214 +1,262 @@
-'use strict';
+import {renderCover, scenePresentation} from './visual.js';
+import {scenes, evidence} from './story.js';
+import {renderHarbor, renderMeasure} from './activities.js';
+import {renderBoard} from './board.js';
+import {renderVerdict, renderEnding, normalizeVerdict} from './settlement.js';
+import {newCase, restoreCase, recordChoice, saveKey, legacyKey} from './state.js';
 
 const game = document.querySelector('#game');
 const panel = document.querySelector('#panel');
-const saveKey = 'pytales:' + story.title;
-let history = [];
-let view = 'cover';
+const journal = document.querySelector('#journal');
 
-function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text) node.textContent = text;
-  if (className) node.className = className;
-  return node;
+function read(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
 
-function button(label, style, action) {
-  const node = element('button', label, style);
-  node.type = 'button';
-  node.addEventListener('click', action);
-  return node;
-}
-
-function heading(tag, text) {
-  const title = element(tag, text);
-  title.tabIndex = -1;
-  return title;
-}
-
-function destination(choice, path) {
-  if (!choice.target.startsWith('schluss-')) return choice.target;
-  const secondLife = path.some(item => item.scene === story.endingRouteScene);
-  return 'ende-' + ((secondLife ? 2 : 0) + Number(choice.target.slice(-1)));
-}
-
-function available(choice, path) {
-  return !choice.requires || path.some(item => item.scene === choice.requires);
-}
-
-function currentKey() {
-  const last = history.at(-1);
-  if (!last || view === 'result') return last?.scene || 'start';
-  return destination(story.scenes[last.scene].choices[last.pick], history);
-}
+let state = restoreCase(read(saveKey));
+let cover = !state;
 
 function persist() {
-  try { localStorage.setItem(saveKey, JSON.stringify({history, view})); } catch { /* Play continues without storage. */ }
-}
-
-function restore() {
   try {
-    const saved = JSON.parse(localStorage.getItem(saveKey));
-    if (!saved || !['scene', 'result', 'ending'].includes(saved.view) || !Array.isArray(saved.history)) return;
-    let key = 'start';
-    const prior = [];
-    for (const item of saved.history) {
-      if (item.scene !== key || !Number.isInteger(item.pick)) return;
-      const choice = story.scenes[key]?.choices[item.pick];
-      if (!choice || !available(choice, prior)) return;
-      prior.push(item);
-      key = destination(choice, prior);
-    }
-    if (saved.view === 'result' && !saved.history.length) return;
-    if (saved.view === 'ending' && !story.endings[key]) {
-      if (!story.scenes[key]) return;
-      saved.view = 'scene'; // Earlier releases ended at what is now the second act.
-    }
-    if (saved.view === 'scene' && !story.scenes[key]) return;
-    history = saved.history;
-    view = saved.view;
-  } catch { /* Missing or obsolete save. */ }
+    localStorage.setItem(saveKey, JSON.stringify(state));
+  } catch {
+    const message = document.querySelector('#save-warning');
+    if (message) message.hidden = false;
+  }
 }
 
-function openPanel(title, content) {
-  panel.querySelector('h2').textContent = title;
+function el(tag, text, cls) {
+  const item = document.createElement(tag);
+  if (text) item.textContent = text;
+  if (cls) item.className = cls;
+  return item;
+}
+
+function control(label, action, cls, handler) {
+  const b = el('button',label,cls);
+  b.type = 'button';
+  b.dataset.action = action;
+  b.addEventListener('click',handler);
+  return b;
+}
+
+function personal(text) {
+  const value = typeof text === 'function' ? text(state) : text;
+  return value.replaceAll('{name}',() => state.name);
+}
+
+function go(screen) {
+  state.screen = screen;
+  persist();
+  draw(true);
+}
+
+function start(name) {
+  state = newCase(name);
+  cover = false;
+  go('opening');
+}
+
+function find(id) {
+  if (!state.found.includes(id)) {
+    state.found.push(id);
+    persist();
+  }
+}
+
+function openPanel(title, ...content) {
+  panel.querySelector('#panelTitle').textContent = title;
   panel.querySelector('#panelBody').replaceChildren(...content);
-  panel.showModal();
+  if (!panel.open) panel.showModal();
+  panel.querySelector('.close').focus();
 }
 
-function showSources() {
-  const entries = story.sources.map(([publisher,title,url,note]) => {
-    const row = element('li');
-    const link = element('a', publisher + ' · ' + title);
-    link.href = url;
-    row.append(link, element('p', note));
-    return row;
-  });
-  const list = element('ul');
-  list.append(...entries);
-  openPanel('Quellen & Spielwelt', [element('p', story.role), element('p','Die Figuren und ihre Gespräche sind erfunden. Die eigens illustrierten Szenen sind Rekonstruktionen.'),list]);
-}
-
-function journal() {
-  const list = element('ol');
-  for (const item of history) {
-    const scene = story.scenes[item.scene];
-    const choice = scene.choices[item.pick];
-    const row = element('li');
-    row.append(element('strong',choice.label), element('p',choice.result || story.scenes[choice.target]?.text));
+function showJournal() {
+  if (!state) return;
+  const list = el('ol',null,'tablet-entries');
+  for (const id of state.found) {
+    const clue = evidence[id];
+    const row = el('li');
+    row.append(el('small',clue.where),el('h3',clue.title),el('p',clue.text));
     list.append(row);
   }
-  if (!history.length) return element('p','Deine erste Entscheidung steht noch aus.');
-  return list;
+  const entries = [el('p','Deine Beobachtungen und die Aussagen, die du festgehalten hast.'),list];
+  if (state.history.length) {
+    const details = el('details',null,'tablet-path');
+    details.append(el('summary','Die Entscheidungen auf deinem Weg'));
+    const path = el('ol');
+    for (const {key,pick} of state.history) {
+      const row = el('li');
+      const choice = scenes[key].choices[pick];
+      row.append(el('strong',choice.label),el('p',personal(choice.result)));
+      path.append(row);
+    }
+    details.append(path);
+    entries.push(details);
+  }
+  openPanel('Wachstafel von ' + state.name,...entries);
 }
 
-function plate(index) {
-  const figure = element('figure', '', 'plate');
-  const img = element('img');
-  img.src = 'bilder/szene-' + index + '.webp';
-  img.alt = story.images[index];
-  img.width = 512;
-  img.height = 512;
-  figure.append(img, element('figcaption', story.images[index]));
-  return figure;
+function askReset() {
+  openPanel('Eine neue Wachstafel beginnen?',
+    el('p','Wenn du neu beginnst, ersetzt die nächste Ermittlung den Spielstand von ' + state.name + '.'),
+    control('Spielstand ersetzen','reset','primary',() => {
+      try { localStorage.removeItem(saveKey); } catch { /* The in-memory case can still be closed. */ }
+      state = null;
+      cover = true;
+      panel.close();
+      draw(true);
+    }));
 }
 
-function go(next) {
-  view = next;
-  persist();
-  render(true);
-}
-
-function toolbar(chapter) {
-  const bar = element('div','','toolbar');
-  const progress = element('div','','progress');
-  progress.setAttribute('aria-label','Kapitel ' + chapter + ' von ' + story.chapters);
-  for (let i=1; i<=story.chapters; i++) progress.append(element('span','',i<=chapter?'on':''));
-  bar.append(progress,button('Dein Spielweg','quiet',()=>openPanel('Dein Spielweg',[journal()])));
-  return bar;
-}
-
-function recall(scene) {
-  const before = view === 'result' ? history.slice(0,-1) : history;
-  for (const item of before.slice().reverse()) {
-    const memory = scene.recalls[item.scene + ':' + item.pick];
-    if (memory) return memory;
+function drawCover() {
+  renderCover(game,{saved:state, start, resume:() => {cover = false; draw(true);}});
+  if (state) {
+    const block = game.querySelector('.cover-copy');
+    block.append(control('Neu beginnen','restart','cover-reset',askReset));
+  }
+  const old = read(legacyKey);
+  if (Array.isArray(old?.history) && old.history.length) {
+    const archive = el('details',null,'legacy-game');
+    archive.append(el('summary','Dein Spielweg aus der früheren Fassung'),
+      el('p','Dein früherer Spielstand enthält ' + old.history.length + ' Entscheidungen. Mit einer neuen Wachstafel beginnt die Ermittlung am Kai. Dein bisheriger Spielweg bleibt hier lesbar.'));
+    const list = el('ol');
+    archive.addEventListener('toggle',async () => {
+      if (!archive.open || list.childElementCount) return;
+      const {oldChoices} = await import('./legacy.js');
+      for (const item of old.history) {
+        const label = oldChoices[item?.scene]?.[item?.pick];
+        if (typeof label === 'string') list.append(el('li',label));
+      }
+    });
+    archive.append(list);
+    game.append(archive);
   }
 }
 
-function render(focus = false) {
-  game.replaceChildren();
-  const layout = element('div','','layout');
-  const body = element('article');
-  let art = 0;
-  let title;
-  if (view === 'cover') {
-    layout.classList.add('hero');
-    title = heading('h1',story.title);
-    body.append(element('p',story.period,'kicker'),title,element('p',story.subtitle,'subtitle'),
-      element('p',story.intro,'copy'),element('p',story.role,'role'),button('Spiel beginnen →','primary',()=>go('scene')));
-  } else if (view === 'ending') {
-    art = story.endArt;
-    const ending = story.endings[currentKey()];
-    title = heading('h1', ending.title);
-    body.append(element('p',story.title + ' · Epilog','kicker'),title,element('p',ending.text,'copy'));
-    for (const item of history) {
-      const echo = story.afterword?.[item.scene + ':' + item.pick];
-      if (echo) body.append(element('p',echo,'context'));
-    }
-    const log = element('details');
-    log.append(element('summary','Deinen Weg nachlesen'),journal());
-    body.append(log,button('Anderen Weg spielen →','primary',()=>{history=[]; go('scene');}));
+function opening() {
+  const article = scenePresentation(game,{
+    place:'Portus · Am Vormittag',title:'Zwei Tafeln, eine Lieferung',art:1,
+    alt:'Mit dem Griffel in der Hand steht eine Schreiberin neben einem Getreidemaß am Kai.',
+    paragraphs:[
+      'Aus deiner Tasche fällt eine Brotkruste. Du hebst sie auf und steckst sie zurück. Deine Mutter hat sie dir mitgegeben, noch warm. „' + state.name + ', bring mir den Weizen, bevor ich den Ofen ein zweites Mal heize.“',
+      'Felix hält dir seine Wachstafel hin. Unter Sabinas Namen stehen zwölf Striche. „Hab jedes Maß am Schiffsrand selbst abgegeben.“ Naso schiebt seine Tafel daneben. Neun. „Und jedes, das durch mein Tor kam, hab ich hier.“ Du kennst ihre Hände gut genug, um die Schrift auch ohne Namen zu erkennen.',
+      'Das Flussboot nimmt den Rest der Ladung nach Rom mit. „Bis zum Nachmittag“, sagt der Bootsmann. Naso bezahlt dich fürs Schreiben. Heute sollst du die Abrechnung gegenzeichnen, und ausgerechnet darauf steht der Name deiner Mutter. Du legst die Tafeln nebeneinander und ritzt beide Zahlen in dein eigenes Wachs.',
+    ],
+  });
+  article.append(control('Den Kai untersuchen','harbor','primary',() => go('harbor')));
+}
+
+function routes() {
+  const article = scenePresentation(game,{
+    place:'Portus · Vor der Abfahrt',title:'Wessen Spur folgst du?',art:0,
+    alt:'Träger stehen zwischen dem Segelschiff und dem steinernen Kai von Portus.',
+    paragraphs:[
+      'Felix klettert die Planke hinauf. Vom Speicher her hebt Naso die Hand. Auf Primas Wagen ist noch ein Platz frei für die Fahrt zu deiner Mutter nach Ostia. Für beide Wege reicht der Nachmittag nicht.',
+    ],
+  });
+  for (const [route,label,detail] of [
+    ['ship','Mit Felix zur Schiffsbesatzung','An Deck beginnen und die Träger vor der Abfahrt finden.'],
+    ['store','Mit Naso durch den Speicher','Die Annahme prüfen und mit Prima zu Sabinas Ofen fahren.'],
+  ]) {
+    const b = control(label,route,'choice route-choice',() => {
+      state.route = route;
+      go(route + '1');
+    });
+    b.dataset.route = route;
+    b.append(el('span',detail));
+    article.append(b);
+  }
+}
+
+function routeScene() {
+  const scene = scenes[state.screen];
+  const article = scenePresentation(game,{...scene,paragraphs:scene.paragraphs.map(personal)});
+  scene.choices.forEach((choice,pick) => article.append(control(choice.label,'choose','choice',() => {
+    recordChoice(state,pick);
+    persist();
+    draw(true);
+  })));
+}
+
+function result() {
+  const {key,pick} = state.history.at(-1);
+  const scene = scenes[key];
+  const choice = scene.choices[pick];
+  const article = scenePresentation(game,{...scene,title:choice.label,paragraphs:[personal(choice.result)]});
+  for (const id of choice.gives || []) {
+    article.append(el('p','Auf deiner Wachstafel · ' + evidence[id].title,'new-evidence'));
+  }
+  article.append(control(choice.to === 'board' ? 'Die Beweistafel ausbreiten' : 'Weitergehen','continue','primary',() => go(choice.to)));
+}
+
+function returnFromQuay(firstDestination) {
+  const next = state.excursion ? 'board' : firstDestination;
+  state.excursion = false;
+  go(next);
+}
+
+function fieldwork() {
+  const back = state.excursion ? 'Zurück zur Beweistafel' : null;
+  if (state.screen === 'harbor') {
+    renderHarbor(game,{found:state.found,onFind:find,onContinue:() => returnFromQuay('measure'),label:back || 'Die Hohlmaße ausprobieren'});
   } else {
-    const key = currentKey();
-    const scene = story.scenes[key];
-    game.append(toolbar(scene.chapter));
-    art = scene.art;
-    title = heading('h1',scene.title);
-    body.append(element('p','Kapitel ' + scene.chapter + ' / ' + story.chapters + ' · ' + scene.place,'kicker'),title);
-    const memory = recall(scene);
-    if (memory) {
-      const previous = element('aside','','memory');
-      previous.append(element('small','Aus deinem Spielweg'),element('p',memory));
-      body.append(previous);
-    }
-    body.append(element('p',scene.text,'copy'));
-    if (view === 'scene') {
-      scene.choices.forEach((choice,pick)=>{
-        if (!available(choice,history)) return;
-        const option = button(choice.label,'choice',()=>{
-          history.push({scene:key,pick});
-          go(choice.immediate ? 'scene' : 'result');
-        });
-        if (choice.requires) option.title = 'Durch deine frühere Entscheidung verfügbar';
-        const arrow = element('span','→','arrow');
-        arrow.setAttribute('aria-hidden','true');
-        option.append(arrow);
-        body.append(option);
-      });
-    } else {
-      const chosen = scene.choices[history.at(-1).pick];
-      const result = element('div','','result');
-      result.append(element('strong',chosen.label),element('p',chosen.result));
-      const isEnd = Boolean(story.endings[destination(chosen,history)]);
-      body.append(result,button(isEnd?'Zum Epilog →':'Weiter →','primary',()=>go(isEnd?'ending':'scene')));
-    }
-    const note = element('details');
-    note.append(element('summary','Historischer Hintergrund'),element('p',scene.note));
-    body.append(note);
+    renderMeasure(game,{experiment:state.experiment,onFind:find,onChange:value => {
+      state.experiment = value;
+      persist();
+    },onContinue:() => returnFromQuay('routes'),label:back || 'Einen Ermittlungsweg wählen'});
   }
-  layout.append(plate(art),body);
-  game.append(layout);
+}
+
+function revisit(screen) {
+  state.excursion = true;
+  go(screen);
+}
+
+function board() {
+  renderBoard(game,{state,onChange:value => {state.board = value; persist();},
+    onFinish:() => go('verdict'),onHarbor:() => revisit('harbor'),onMeasure:() => revisit('measure')});
+}
+
+function verdict() {
+  renderVerdict(game,{state,onBoard:() => go('board'),
+    onChange:value => {state.verdict = value; persist();},
+    onSign:value => {
+      state.verdict = normalizeVerdict(value,state);
+      if (state.verdict.stand) go('ending');
+    }});
+}
+
+function draw(focus = false) {
+  game.replaceChildren();
+  journal.disabled = !state;
+  if (cover) drawCover();
+  else if (state.screen === 'opening') opening();
+  else if (state.screen === 'routes') routes();
+  else if (state.screen === 'result') result();
+  else if (scenes[state.screen]) routeScene();
+  else if (state.screen === 'board') board();
+  else if (state.screen === 'verdict') verdict();
+  else if (state.screen === 'ending') renderEnding(game,{state,onReplay:askReset,onJournal:showJournal});
+  else fieldwork();
   if (focus) {
     window.scrollTo(0,0);
-    const target = view === 'result' ? body.querySelector('.result') : title;
-    target.tabIndex = -1;
-    target.focus({preventScroll:true});
-    if (view === 'result') target.scrollIntoView({block:'nearest'});
+    (game.querySelector('h1') || game).setAttribute('tabindex','-1');
+    (game.querySelector('h1') || game).focus({preventScroll:true});
   }
 }
 
-document.querySelector('#sources').addEventListener('click',showSources);
-panel.querySelector('.close').addEventListener('click',()=>panel.close());
-restore();
-render();
+journal.addEventListener('click',showJournal);
+panel.querySelector('.close').addEventListener('click',() => panel.close());
+document.querySelector('#home').addEventListener('click',() => {
+  cover = true;
+  draw(true);
+});
+// Returning with the browser's Back button can restore a frozen page from cache.
+window.addEventListener('pageshow',event => {
+  if (!event.persisted) return;
+  state = restoreCase(read(saveKey));
+  cover = !state || cover;
+  draw();
+});
+draw();

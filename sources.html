@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172e2d">
+  <title>Quellenheft · Der fehlende Modius</title>
+  <link rel="icon" href="bilder/marke.svg" type="image/svg+xml">
+  <style>
+    @font-face { font-family: Baskervville; src: url('fonts/baskervville-latin-400-normal.woff2') format('woff2'); font-display: swap }
+    @font-face { font-family: 'DM Sans'; src: url('fonts/dm-sans-latin-400-normal.woff2') format('woff2'); font-display: swap }
+    * { box-sizing: border-box }
+    body { margin: 0; color: #242f2b; background: #f7f3e9; font: 1.05rem/1.65 'DM Sans',system-ui,sans-serif }
+    header { color: #f7f3e9; background: #172e2d }
+    nav { max-width: 76rem; margin: auto; padding: 1rem clamp(1.1rem,5vw,4.5rem); display: flex; align-items: center; justify-content: space-between; gap: .75rem }
+    nav span { display: flex; align-items: center; gap: .6rem; font: 1.45rem Baskervville,Georgia,serif }
+    nav img { width: 2rem; height: 2rem }
+    main { width: min(100% - 2.4rem, 46rem); margin: clamp(2.4rem,8vw,5.8rem) auto 4rem }
+    h1, h2 { font-family: Baskervville,Georgia,serif; font-weight: 400; line-height: 1.12; text-wrap: balance }
+    h1 { font-size: clamp(3rem,9vw,5rem); margin: 0 0 .5em; letter-spacing: -.05em }
+    h2 { font-size: clamp(1.8rem,5vw,2.4rem); margin: 0 0 .65em }
+    .intro { font: 1.35rem/1.5 Baskervville,Georgia,serif; margin-bottom: 2.5rem }
+    section { border-top: 1px solid #cbbfa5; padding-top: 1.4rem; margin: 1.8rem 0 }
+    p { margin: .7rem 0 }
+    a { color: #21564f; text-decoration-thickness: .075em; text-underline-offset: .18em; overflow-wrap: anywhere }
+    a:hover { text-decoration-thickness: .14em }
+    a:focus-visible { outline: 3px solid #a34a24; outline-offset: 3px }
+    nav a { color: #fff5dc; padding: .5rem 0 }
+    nav a:focus-visible { outline-color: #efc783 }
+    .ref { font-size: .94rem; line-height: 1.6 }
+    .ref a { display: inline-block; padding: .17rem 0 }
+    footer { border-top: 1px solid #cbbfa5; padding-top: 1rem }
+  </style>
+</head>
+<body>
+  <header><nav aria-label="Spielnavigation"><span><img src="bilder/marke.svg" alt="">PyTales</span><a href="index.html">Zurück zum Spiel</a></nav></header>
+  <main>
+    <h1>Quellenheft</h1>
+    <p class="intro">Wer am Kai seinen Strich ins Wachs zieht, hält nur einen Augenblick fest. Was können uns die überlieferten Texte über einen solchen Arbeitstag erzählen?</p>
+
+    <section id="mass">
+      <h2>Wie viel ist ein Modius?</h2>
+      <p>Ein Modius ist ein Hohlmaß. Plinius vergleicht den Weizen, der aus verschiedenen Gegenden nach Rom kommt. Ein Modius gallischen Weizens wiegt in seinem Beispiel bis zu zwanzig römische Pfund. Für sardischen Weizen nennt er ein halbes Pfund mehr. Das Gefäß fasst jeweils dasselbe Volumen. Das kleinere Maß am Versuchstisch heißt Sextarius. Sechzehn Sextarii ergeben einen Modius.</p>
+      <p class="ref"><a href="https://scaife.perseus.org/reader/urn:cts:latinLit:phi0978.phi001.perseus-lat2:18.7/">Plinius der Ältere, <cite>Naturalis historia</cite> 18, § 66, im Kapitel 7 der Ausgabe von Karl Mayhoff</a> · <a href="https://raw.githubusercontent.com/GITenberg/The-Natural-History-of-Pliny-Volume-4-of-6_61113/0a6e59cdff460a84625ade3821bab280c68bf679/61113-0.txt#:~:text=Of%20the%20various%20kinds%20of%20wheat">Übersetzung von Bostock und Riley</a><br><a href="https://logeion.uchicago.edu/modius">Charlton T. Lewis und Charles Short, <cite>A Latin Dictionary</cite> (Oxford 1879), Stichwort <i lang="la">modius</i>, erste Bedeutung</a> · <a href="https://raw.githubusercontent.com/IohannesArnold/lewis-short-json/5cc8af02feb6baa580e892cd8672420efb4121f1/ls_M.json#:~:text=containing%20sixteen%20sextarii">Digitaler Wörterbucheintrag in den Perseus-Textdaten</a></p>
+    </section>
+
+    <section id="hafen">
+      <h2>Vom Seeschiff auf den Tiber</h2>
+      <p>Strabon beschreibt vor dem Bau von Portus kleine Fahrzeuge an der Tibermündung, die Seeschiffe entladen und beladen. Die Schiffe können mit verminderter Last flussaufwärts nach Rom gelangen. Sueton schildert für die Regierungszeit des Claudius den neuen Seehafen mit zwei Hafenarmen und einem Turm, dessen Feuer den Schiffen bei Nacht den Weg weist.</p>
+      <p class="ref"><a href="https://scaife.perseus.org/reader/urn:cts:greekLit:tlg0099.tlg001.perseus-eng4:5.3.5/">Strabon, <cite>Geographika</cite> 5,3,5, Abschnitt über Ostia</a> · <a href="https://raw.githubusercontent.com/GITenberg/The-Geography-of-Strabo-Volume-I--of-3-Literally-Translated-with-Notes_44884/3510df6b969cfe4d2ed9428f785e4653a14c36e8/44884-0.txt#:~:text=Of%20the%20maritime%20cities%20of%20Latium">Übersetzung von Hamilton und Falconer im Volltext</a><br><a href="https://github.com/PerseusDL/canonical-latinLit/blob/ec4cd4eacc2fb15239e769bb45e8cc4770ee2412/data/phi1348/abo015/phi1348.abo015.perseus-lat2.xml#L569-L572">Sueton, <cite>Divus Claudius</cite> 20,3</a></p>
+      <p>Auf einem Ehrenstein für Marcus Vettius Latro stehen beide Orte nebeneinander. Zu seinen Ämtern gehörte die Versorgung mit Lebensmitteln „in Ostia und in Portus“.</p>
+      <p class="ref"><a href="https://github.com/Epigraphic-Database-Heidelberg/data/blob/45f166654ab4551a1954617a0df8e56fa7724ccb/inscriptions/3/2/HD021037.xml#L131-L134">L’Année épigraphique 1951, Nr. 52, Zeilen 10–11 · Epigraphische Datenbank Heidelberg, HD021037</a></p>
+    </section>
+
+    <section id="speicher">
+      <h2>Eine Rechnung aus einem Speicher</h2>
+      <p>Am 28. Juni 37 n. Chr. hält Gaius Novius Eunus in Puteoli einen Kredit schriftlich fest. Als Sicherheit nennt er unter anderem rund 7.000 Modii alexandrinischen Weizens. Er nennt auch den Ort, an dem die Ware liegt, die <i lang="la">horrea Bassiana</i>. Die Tafel aus einem anderen Hafen Italiens zeigt, wie jemand Getreidemenge, Ort und Verantwortung in einer Urkunde zusammenführte.</p>
+      <p class="ref"><a href="https://github.com/Epigraphic-Database-Heidelberg/data/blob/45f166654ab4551a1954617a0df8e56fa7724ccb/inscriptions/1/6/HD005030.xml#L133-L136">Geschäftstafel des Gaius Novius Eunus, AE 1978, 116, Teil I, Zeilen 3–13, Teil II, Zeilen 1–8 · HD005030</a></p>
+    </section>
+
+    <section id="menschen">
+      <h2>Wessen Name steht auf dem Stein?</h2>
+      <p>Auf einer Inschrift aus Ostia sind zwei Freigelassene genannt, Decimus Numisius Antiochus und seine Frau Marcia Stratonice. Bei ihm steht <i lang="la">pistor</i>, Müller oder Bäcker. Bei ihr steht <i lang="la">uxor</i>, Ehefrau. Ob sie im Betrieb mitarbeitete, lässt der Stein offen. Sabinas eigener Betrieb und ihre Familie sind für das Spiel erfunden.</p>
+      <p class="ref"><a href="https://github.com/Epigraphic-Database-Heidelberg/data/blob/45f166654ab4551a1954617a0df8e56fa7724ccb/inscriptions/3/3/HD022680.xml#L124-L127">Inschrift für Antiochus und Stratonice, AE 1939, 143, Zeilen 1–6 · HD022680</a></p>
+      <p>In Ostia ehrten die Getreidemesser einen gemeinsamen Förderer der Getreidemesser und der Bäcker. Die Inschrift nennt die Berufsvereinigungen beider Gruppen. Sie wurde am 1. März 249 n. Chr. geweiht, rund ein Jahrhundert nach unserem Spiel.</p>
+      <p class="ref"><a href="https://github.com/Epigraphic-Database-Heidelberg/data/blob/45f166654ab4551a1954617a0df8e56fa7724ccb/inscriptions/3/8/HD027315.xml#L134-L137">Ehrung des Publius Flavius Priscus, AE 1913, 189, Vorderseite Zeilen 11–13 und Datierung auf der zweiten Seite · HD027315</a></p>
+      <p>Der Jurist Gaius unterscheidet Menschen, die frei geboren wurden, von denen, die aus der Sklaverei freigelassen wurden. Er beschreibt die Gewalt der Eigentümer über versklavte Menschen und berichtet auch von kaiserlichen Eingriffen gegen Grausamkeit. Vor diesem rechtlichen Hintergrund bekommt die Frage Gewicht, wer am Kai öffentlich als Zeuge genannt wird.</p>
+      <p class="ref"><a href="https://github.com/cltk/lat_text_latin_library/blob/76229acaf02efd1964ac32009408a90b6f279758/gaius1.txt#L270-L277">Gaius, <cite>Institutiones</cite> 1,9–12</a><br><a href="https://github.com/cltk/lat_text_latin_library/blob/76229acaf02efd1964ac32009408a90b6f279758/gaius1.txt#L470-L483">Gaius, <cite>Institutiones</cite> 1,52–53</a></p>
+    </section>
+
+    <section id="rekonstruktion">
+      <h2>Spielrekonstruktion</h2>
+      <p>Der Streit um drei Modii ist erfunden. Die Figuren, ihre Gespräche, ihre Zeichen im Wachs und die Art der Abrechnung gehören zu dieser Geschichte. Die gezeichneten Schauplätze verdichten Arbeitsorte zu einem begehbaren Hafen. Der Versuch mit den Gefäßen macht Unterschiede zwischen Füllstand, Anzahl der Wege und gelieferter Menge sichtbar. Die gewählten Füllstände und Mengen sind Teil des Rätsels.</p>
+    </section>
+    <footer><a href="index.html">Zurück zu „Der fehlende Modius“</a></footer>
+  </main>
+</body>
+</html>
