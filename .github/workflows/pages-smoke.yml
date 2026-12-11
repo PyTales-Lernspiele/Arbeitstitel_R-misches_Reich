@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       GAME_URL: https://pytales-lernspiele.github.io/Arbeitstitel_R-misches_Reich/
@@ -24,12 +24,12 @@ jobs:
       - name: Commit-SHA prüfen
         run: '[[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]'
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
