@@ -8,14 +8,15 @@ const records = {
 };
 
 const guesses = {
-  open: 'Ich lasse die Frage nach der Absicht offen.',
-  mistake: 'Eine ausgelassene Buchung könnte den Streit ausgelöst haben.',
+  open: 'Ob jemand das mit Absicht getan hat, lasse ich offen.',
+  mistake: 'Vielleicht hat jemand vergessen, etwas einzutragen.',
   cart: 'Ich vermute, dass der Rest auf dem Mühlenweg weiterfuhr.',
+  quarter: 'Vielleicht fehlte an Bord bei jeder Füllung ein Viertel.',
 };
 
 const commitments = {
-  sabina: 'Ich bürge für die drei Maße aus Nasos Reserve. Mein Schreiblohn steht dafür ein, dass meine Mutter heute den Ofen füllen kann.',
-  crew: 'Ich gebe die Barke frei und lasse den Lohn der Leute unangetastet. Zu Hause backen wir heute mit neun Maßen für unsere Kundschaft.',
+  sabina: 'Ich setze meinen Schreiblohn als Pfand ein. Dafür gibt Naso meiner Mutter heute drei Maße aus seiner Reserve.',
+  crew: 'Ich lasse die Barke ablegen. Die Leute behalten ihren ganzen Lohn. Für unsere Kundschaft backen wir heute mit neun Maßen.',
 };
 
 function availableRecords(state) {
@@ -29,9 +30,24 @@ function mayGuessCart(record, state) {
   return ['counts', 'order'].includes(record) && state.found.some(id => ['tracks', 'sherd'].includes(id));
 }
 
+function mayGuessQuarter(state) {
+  return state.found.includes('portion') && !state.found.some(id => ['sealShip', 'handoff', 'delivery'].includes(id));
+}
+
+function privateEvidence(available, record) {
+  const omitWay = available.includes('way') && ['counts', 'order'].includes(record);
+  const omitOrder = available.includes('order') && ['counts', 'way'].includes(record);
+  if (omitWay && omitOrder) return 'Den Weg der drei Maße und den zweiten Auftrag behältst du für dich. In Nasos Rechnung bleibt die Lücke zwischen zwölf und neun offen.';
+  if (omitWay) return 'Den Beleg für die Fahrt zur Mühle behältst du für dich. So bleibt in der Rechnung offen, wohin die drei Maße gelangt sind.';
+  if (omitOrder) return 'Den zweiten Auftrag behältst du für dich. In der Rechnung fehlt dann, wer Sabina das Korn ersetzen muss.';
+  return '';
+}
+
 export function normalizeVerdict(raw, state) {
   const record = availableRecords(state).includes(raw?.record) ? raw.record : 'counts';
-  const guess = raw?.guess === 'mistake' || (raw?.guess === 'cart' && mayGuessCart(record, state)) ? raw.guess : 'open';
+  const allowed = raw?.guess === 'mistake' || (raw?.guess === 'cart' && mayGuessCart(record, state))
+    || (raw?.guess === 'quarter' && mayGuessQuarter(state));
+  const guess = allowed ? raw.guess : 'open';
   const stand = ['sabina', 'crew'].includes(raw?.stand) ? raw.stand : '';
   return {record, guess, stand};
 }
@@ -80,35 +96,47 @@ export function renderVerdict(container, {state, onChange, onSign, onBoard}) {
   const sign = node('button', 'primary', 'Die Abrechnung unterschreiben');
   sign.type = 'submit';
   sign.dataset.action = 'sign';
-  sign.disabled = !draft.stand;
   const board = action('Zur Beweistafel', 'secondary', onBoard);
   const available = availableRecords(state);
-  const guessGroup = choiceGroup('Was vermute ich?', 'guess', Object.entries(guesses), draft.guess, update);
+  const possibleGuesses = Object.entries(guesses).filter(([id]) => id !== 'quarter' || mayGuessQuarter(state));
+  const guessGroup = choiceGroup('Was vermute ich?', 'guess', possibleGuesses, draft.guess, update);
   const cartRadio = guessGroup.querySelector('[value=cart]');
   const openRadio = guessGroup.querySelector('[value=open]');
-  const updateCart = () => {
+  const recordGroup = choiceGroup('Was bezeuge ich?', 'record',
+    available.map(key => [key, records[key]]), draft.record, update);
+  const reminder = node('div', 'settlement-reminder');
+  const message = node('p');
+  message.setAttribute('role', 'status');
+  const revise = action('Aussage ändern', 'secondary', () => {
+    recordGroup.querySelector(':checked').focus();
+    recordGroup.scrollIntoView({block: 'center'});
+  });
+  reminder.append(message, revise);
+
+  function refreshChoices() {
     const allowed = mayGuessCart(draft.record, state);
     cartRadio.disabled = !allowed;
     cartRadio.parentElement.hidden = !allowed;
     if (draft.guess === 'open') openRadio.checked = true;
-  };
+    const note = privateEvidence(available, draft.record);
+    reminder.hidden = !note;
+    if (message.textContent !== note) message.textContent = note;
+    sign.disabled = !draft.stand;
+  }
 
   function update(key, value) {
     draft = normalizeVerdict({...draft, [key]: value}, state);
-    updateCart();
-    sign.disabled = !draft.stand;
+    refreshChoices();
     onChange({...draft});
   }
 
-  updateCart();
-  const recordGroup = choiceGroup('Was bezeuge ich?', 'record',
-    available.map(key => [key, records[key]]), draft.record, update);
+  refreshChoices();
   const standGroup = choiceGroup('Für wen stehe ich ein?', 'stand', Object.entries(commitments), draft.stand, update);
   groups.append(recordGroup, guessGroup, standGroup);
   if (available.length === 1) recordGroup.append(node('p', 'settlement-note', 'Du kannst weitere Beobachtungen auf der Beweistafel verknüpfen oder mit den beiden Zahlen abschließen.'));
   const actions = node('div', 'settlement-actions');
   actions.append(board, sign);
-  form.append(groups, actions);
+  form.append(groups, reminder, actions);
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (draft.stand) onSign({...draft});
@@ -117,11 +145,53 @@ export function renderVerdict(container, {state, onChange, onSign, onBoard}) {
   container.replaceChildren(page);
 }
 
-const endingTitles = {
-  counts: {sabina:'Dein Lohn für drei Maße', crew:'Eine offene Zeile'},
-  way: {sabina:'Drei Maße für den Abend', crew:'Die freie Planke'},
-  order: {sabina:'Ein Auftrag auf Kredit', crew:'Das Geld auf der Lohnbank'},
-  both: {sabina:'Zwei Rechnungen am Ofen', crew:'Die letzte Leine'},
+// Naso answers only what the player reads aloud, even when the private
+// tablet could settle another part of the case.
+const endings = {
+  counts: {
+    quay: '„Wessen Namen soll ich neben die fehlenden drei schreiben?“ Naso wartet. Du schiebst ihm die Tafel zurück. „Lass die Zeile frei.“',
+    sabina: {
+      title: 'Dein Lohn für drei Maße',
+      evening: 'Die letzte Kundin bekommt ihren Laib. Als deine Mutter nach deinem Lohn fragt, legst du ihr die harte Brotkruste vom Morgen in die Hand. „Mehr hab ich heute nicht.“ Sie setzt sich neben dich und bricht die Kruste entzwei.',
+    },
+    crew: {
+      title: 'Eine offene Zeile',
+      evening: 'Am Abend wartet eine Nachbarin vor dem leeren Brett. „Und morgen?“ Du drehst die Tafel um. Auf die Rückseite schreibst du ihren Namen für den ersten Laib. Sie schaut dir dabei zu, bis zum letzten Buchstaben.',
+    },
+  },
+  way: {
+    quay: 'Du zeichnest mit dem Griffel eine Gabelung ins Wachs. „Neun durch dein Tor, drei direkt zur Mühle.“ Naso fährt beide Wege mit dem Finger nach. „Zwölf“, sagt er. „Also stimmt auch Felix’ Zahl.“',
+    sabina: {
+      title: 'Drei Maße für den Abend',
+      evening: 'Am Abend ist das letzte Brot verkauft. Sabina sieht die Gabelung auf deiner Tafel. „Und wer ersetzt dir jetzt deinen Lohn?“ Du lässt unter dem Weg zur Mühle Platz für einen Namen. „Dafür brauche ich morgen eine zweite Rechnung.“',
+    },
+    crew: {
+      title: 'Die freie Planke',
+      evening: 'Die letzte Kundin bekommt heute nur einen halben Laib. Sie zahlt die Hälfte. Sabina zeichnet mit dem Finger dieselben zwei Wege ins Mehl. „Und wo steht, wer das Korn bezahlt?“ In deiner Abschrift fehlt diese Zeile.',
+    },
+  },
+  order: {
+    quay: '„Der Aufseher hat das Brot für die Frühschicht bestellt. Er schuldet Sabina Korn.“ Naso schreibt den Namen auf. „Wie viel genau?“ Du hältst seinen Griffel an. „Der Auftrag allein sagt uns das nicht.“',
+    sabina: {
+      title: 'Ein Auftrag auf Kredit',
+      evening: 'Für jede Kundin ist Brot da. Sabina steckt die Abschrift in ihre Truhe. „Morgen gehen wir zu zweit zum Aufseher. Wir zählen mit ihm nach.“ Zum ersten Mal heute hörst du sie von morgen reden.',
+    },
+    crew: {
+      title: 'Das Geld auf der Lohnbank',
+      evening: 'Das letzte Brett in der Backstube bleibt leer. Die Nachbarin klopft schon an die Tür. „Ich sag es ihr“, bietest du an. „Wir beide“, sagt Sabina. „Und morgen gehen wir zum Aufseher und klären die Menge.“',
+    },
+  },
+  both: {
+    quay: 'Naso will die Zwölf aus dem Wachs streichen. „Warte!“ Du schreibst die Neun daneben. „Die übrigen drei gingen vor deinem Tor direkt zur Mühle. Daraus hat Mutter für die Frühschicht gebacken.“ Naso dreht den Griffel um. „Dann schuldet der Aufseher Sabina drei Maße.“',
+    sabina: {
+      title: 'Zwei Rechnungen am Ofen',
+      evening: 'Der letzte Laib geht über die Theke. Sabina legt zwei Tafeln nebeneinander. Auf der einen steht die Schuld des Aufsehers. Auf der anderen erkennt sie deinen Namen. „Sobald er das Korn bringt, holen wir deinen Lohn zurück.“',
+    },
+    crew: {
+      title: 'Die letzte Leine',
+      evening: 'Am Abend reicht das Brot nur bis zur vorletzten Kundin. Sabina holt die Nachbarin an den Tisch. „Der Aufseher schuldet uns drei Maße Weizen“, erklärt sie. „Und wir dir morgen das erste Brot.“ Darunter setzt deine Mutter ihr eigenes Zeichen.',
+    },
+  },
 };
 
 function account(state, record) {
@@ -145,26 +215,33 @@ export function renderEnding(container, {state, onReplay, onJournal}) {
   const {record, guess, stand} = normalizeVerdict(state.verdict, state);
   if (!stand) return;
   const forSabina = stand === 'sabina';
-  const hasOrder = record === 'order' || record === 'both';
+  const resolution = endings[record];
+  const ending = resolution[stand];
   container.replaceChildren();
-  const paragraphs = forSabina ? [
-    'Naso zieht deinen nächsten Schreiblohn als Pfand ein und öffnet die Reserve. Du hältst den Sack, während er dreimal das Maß abstreicht. Bei der letzten Handvoll fährt die Barke schon ohne euch.',
-    hasOrder
-      ? 'Am Abend hängt die Forderung an den Aufseher neben Sabinas Ofen. Bis er zahlt, wartet dein Lohn. Deine Mutter schiebt den letzten Laib über die Theke. Die Frau an der Tür hatte schon den leeren Korb umgedreht.'
-      : 'Am Abend steht deine Mutter vor ihrer vollen Auslage. „Und was bringst du heute heim?“ Du zeigst ihr die leere Hand. Sie legt ein warmes Endstück hinein. Die letzte Kundin bekommt noch ihren Laib.',
-  ] : [
-    'Du gibst die Leine frei. Für den Fehlbetrag wird niemandem der Lohn abgezogen. Das Wasser unter der Planke glättet sich hinter dem Heck. Zum ersten Mal heute hörst du die Münzen, die jemand in einem Beutel zusammenschiebt.',
-    hasOrder
-      ? 'Sabina legt die Forderung bis morgen in die Truhe. Für ihre Stammkunden reichen die neun Maße heute nur bis zum vorletzten Brett. Sie geht mit dir zur wartenden Nachbarin, um ihr die kleinere Lieferung selbst zu sagen.'
-      : 'Von den neun Maßen backt Sabina für ihre Stammkunden. Das letzte Brett bleibt leer. Du gehst zur Nachbarin, die dort sonst ihren Laib holt. Ihr vereinbart, dass ihr morgen als Erste ein Stück vom frischen Brot zusteht.',
-  ];
+  const paragraphs = [resolution.quay];
+  if (guess === 'quarter') {
+    paragraphs.push('Du zeichnest in den Staub, wie hoch das Korn im Versuch stand. „Zwölfmal so viel ergäbe genau neun.“ Naso kniet sich daneben. „Gute Rechnung. Hast du gesehen, wie sie es eingefüllt haben?“ Du schüttelst den Kopf. Er lässt die Zeichnung im Staub.');
+  }
   if (state.flags.includes('damaPrivate')) {
-    paragraphs.unshift('Dama steht noch am Tau, als du Naso deine Tafel vorliest. Keinmal fällt sein Name. Als du die Abschrift zusammenklappst, fängt er wieder an, mit den anderen zu reden.');
+    paragraphs.push('Dama steht noch am Tau. Beim Vorlesen hast du seinen Namen für dich behalten. Jetzt hörst du ihn wieder mit den anderen reden.');
+  }
+  if (state.flags.includes('queueWitness')) {
+    paragraphs.push('Hinter dir quietscht ein Rad. Tertius zeigt dir im Vorbeifahren seine Münze. Er hat seinen Platz in der Schlange behalten.');
+  }
+  paragraphs.push(forSabina
+    ? 'Naso behält deinen Schreiblohn als Pfand. Du hältst den Sack für die drei Maße aus der Reserve auf. Als das letzte Korn hineinfällt, legt die Barke ab.'
+    : 'Du löst die Leine. Die Barke legt ab und jeder behält seinen vollen Lohn. Für den Laden deiner Mutter bleiben neun Maße.');
+  if (state.flags.includes('ovenWitness')) {
+    paragraphs.push('In der Backstube klopft Prima auf die dunkle Unterseite des Laibs. „Morgen machen wir’s wieder so. Ich lese vor, du hältst den Schieber. Abgemacht?“');
   } else if (state.flags.includes('savedLoaf')) {
-    paragraphs.push('Den Laib mit der dunklen Unterseite hebt Sabina für euch beide auf. An der Kruste erkennst du, wo dein Schieber ihn erwischt hat.');
+    paragraphs.push('Zurück in der Backstube suchst du den Laib mit der dunklen Unterseite. „Der war als Erster weg“, sagt Sabina.');
+  }
+  paragraphs.push(ending.evening);
+  if (record !== 'counts' || !forSabina) {
+    paragraphs.push('Beim Aufräumen findest du die Brotkruste vom Morgen in deiner Tasche. Du brichst sie entzwei. Das größere Stück schiebst du deiner Mutter zu.');
   }
   const column = scenePresentation(container, {
-    place:'Portus und Ostia · Am Abend', title:endingTitles[record][stand],
+    place:'Portus und Ostia · Am Abend', title:ending.title,
     art:forSabina ? 8 : 5,
     alt:forSabina ? 'In der Backstube prüfen zwei Frauen die Laibe für den Abend.' : 'Eine beladene Barke fährt im Abendlicht über den Tiber.',
     paragraphs,

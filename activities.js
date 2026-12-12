@@ -146,7 +146,7 @@ function measureDrawing(id, fill, poured) {
       <path d="M151 77v66q26 7 53 0V77" fill="#ede3cd" stroke="#7d7359" stroke-width="1.8"/>
       <ellipse cx="177.5" cy="77" rx="26.5" ry="3" fill="#d8cbb1" stroke="#7d7359"/>
       <g class="activity-received"><path d="M153 ${143-height}q24 2 49 0V142q-24 6-49 0Z" fill="url(#corn-${id})" opacity="${poured ? 1 : 0}"/></g>
-      <g stroke="#85775c" fill="#574c38" font-family="system-ui,sans-serif" font-size="8">${ticks}</g>
+      <g stroke="#85775c" fill="#574c38" font-family="system-ui,sans-serif" font-size="10">${ticks}</g>
     </g>
     <g class="activity-source">
       <path d="M43 49q46 9 94 0l-3 72q-43 13-88 0Z" fill="url(#metal-${id})" stroke="#594d37" stroke-width="2"/>
@@ -163,32 +163,45 @@ function measureDrawing(id, fill, poured) {
 function compareText(a, b) {
   if (a === 16 && b === 16) return {
     title: 'Zwei gestrichene Maße',
-    note: 'Beide Gefäße ergeben je 16 Sextarii. Wenn du zwölfmal so misst, kommen auf jeder Seite zwölf Modii zusammen. Der Versuch zeigt dir, was gleiche Füllung bedeutet. Er verrät dir noch nicht, wie am Morgen gemessen wurde.',
+    note: 'Die Randprobe steht jetzt auf deiner Wachstafel. Beide Maße fassen je 16 Sextarii. So lieferst du zwölf volle Modii ab. Wie viel müsstest du jedes Mal weglassen, um auf neun zu kommen?',
   };
-  if (a === b) return {
-    title: 'Gleich viel in beiden Gefäßen',
-    note: 'Du erhältst auf beiden Seiten ' + a + ' Sextarii. Deine zwei Portionen stimmen überein. Für die Vergleichsprobe streichst du beide am Rand glatt.',
-  };
-  const n = Math.abs(a-b);
-  const side = a > b ? 'links' : 'rechts';
-  const totals = {12: 'neun', 16: 'zwölf', 20: 'fünfzehn'};
-  return {
-    title: n + ' Sextarii Unterschied',
-    note: 'Die größere Portion liegt ' + side + '. Zwölf Füllungen mit dem linken Maß ergeben ' + totals[a] + ' gestrichene Modii, zwölf mit dem rechten ' + totals[b] + '. Prüfe als Nächstes, was geschieht, wenn du beide am Rand glatt streichst.',
-  };
+  const title = a === b ? 'Gleich viel in beiden Gefäßen' : Math.abs(a - b) + ' Sextarii Unterschied';
+  if (a === 12 || b === 12) {
+    const side = a === b ? 'Auf beiden Seiten' : a === 12 ? 'Links' : 'Rechts';
+    return {
+      title,
+      note: side + ' hast du genau neun Modii abgeliefert! Fehlt jedes Mal ein Viertel, fehlen nach zwölf Füllungen drei ganze Maße. Du notierst die Rechnung im Wachs. Wer hat heute Morgen beim Füllen zugesehen?',
+    };
+  }
+  return {title, note: 'Ein gehäuftes Maß trägt hier ein Viertel mehr Korn. Nach zwölf Füllungen hast du drei volle Maße zu viel. Probiere eine kleinere Portion, um auf neun zu kommen.'};
+}
+
+function tally(side, fill) {
+  const modii = 12 * fill / 16;
+  const row = el('div', 'activity-tally');
+  const total = el('strong', '', modii + ' Modii');
+  const scale = el('span', 'activity-tally-scale');
+  scale.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 15; i++) {
+    const slot = el('span', i < modii ? 'is-full' : '');
+    slot.style.setProperty('--step', i);
+    scale.append(slot);
+  }
+  row.append(el('span', '', side + ' · 12 × ' + fill + ' Sextarii'), total, scale);
+  return row;
 }
 
 export function renderMeasure(container, {experiment = {}, onChange, onFind, onContinue, label}) {
-  let a = validFill(experiment?.a, 12);
+  let a = validFill(experiment?.a, 16);
   let b = validFill(experiment?.b, 16);
   let last = Array.isArray(experiment?.last) && experiment.last.length === 2
     && experiment.last[0] === a && experiment.last[1] === b ? [a, b] : null;
   const section = el('section', 'activity-page activity-lab');
   const heading = activityHeader('Portus · Am Messtisch', 'Eine Handbreit Korn',
-    'Zwölf Füllungen, neun Maße. Könnte die Hand am Rand den Unterschied machen? Stelle zwei gleich große Hohlmaße nebeneinander und schütte das Korn in die Messbecher um.');
+    'Kannst du mit zwölf Füllungen genau neun volle Modii abliefern? Wähle für jedes Gefäß eine Füllhöhe und schütte das Korn um.');
   const form = el('div', 'activity-lab-body');
   const stations = el('div', 'activity-stations');
-  const help = el('p', 'activity-model-note', 'Im Spielmodell fasst ein gestrichener Modius 16 Sextarii. Die Skalen geben Sextarii an. Die Mengen für flache und gehäufte Füllung sind für diesen Versuch festgelegt.');
+  const help = el('p', 'activity-model-note', 'Ein Modius fasst gestrichen 16 Sextarii. Die beiden anderen Füllmengen sind für diesen Versuch festgelegt.');
   const source = el('a', '', 'Quelle zum Modius');
   source.href = './sources.html#mass';
   help.append(' ', source);
@@ -198,11 +211,19 @@ export function renderMeasure(container, {experiment = {}, onChange, onFind, onC
   results.setAttribute('aria-atomic','true');
   const title = el('h2');
   const description = el('p');
-  results.append(title, description);
+  const comparison = el('div', 'activity-comparison');
+  const hint = el('p', 'activity-hint', 'Für die Randprobe wähle zweimal „Gestrichen“.');
+  results.append(title, comparison, description, hint);
   const charts = [];
   let running = false;
   function showResult() {
-    const text = last ? compareText(...last) : {title:'Die Probe steht bereit', note:'Wähle die Füllung jedes Gefäßes. Beim Umschütten kannst du die Mengen an den beiden Skalen vergleichen.'};
+    const text = last ? compareText(...last) : {
+      title: 'Deine Rechnung',
+      note: 'Beide Gefäße sind gleich groß. Die Messbecher zeigen die Menge einer Füllung in Sextarii. Hier siehst du nach dem Umschütten, wie viel bei zwölf gleichen Füllungen zusammenkommt.',
+    };
+    comparison.replaceChildren();
+    if (last) comparison.append(tally('Links', a), tally('Rechts', b));
+    hint.hidden = a === 16 && b === 16 && Boolean(last);
     title.textContent = text.title;
     description.textContent = text.note;
   }
@@ -218,7 +239,8 @@ export function renderMeasure(container, {experiment = {}, onChange, onFind, onC
   const save = () => onChange({a, b, last: last ? [...last] : null});
   for (const [i, id] of ['a','b'].entries()) {
     const field = el('fieldset', 'activity-station');
-    const legend = el('legend', '', i ? 'Rechtes Hohlmaß' : 'Linkes Hohlmaß');
+    const legend = el('legend', '', i ? 'Rechtes ' : 'Linkes ');
+    legend.append(el('span', '', 'Hohlmaß'));
     const box = el('div', 'activity-chart');
     const reading = el('p', 'activity-reading');
     const radios = el('div', 'activity-fills');
@@ -249,6 +271,7 @@ export function renderMeasure(container, {experiment = {}, onChange, onFind, onC
     last = [a,b];
     save();
     if (a === 16 && b === 16) onFind('level');
+    if (a === 12 || b === 12) onFind('portion');
     drawCharts();
     // Start from the chosen fills even when repeating a comparison.
     section.classList.remove('is-pouring');
@@ -257,6 +280,7 @@ export function renderMeasure(container, {experiment = {}, onChange, onFind, onC
     stations.querySelectorAll('fieldset').forEach(f => f.disabled = true);
     pour.setAttribute('aria-disabled','true');
     showResult();
+    const scrollAtPour = window.scrollY;
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 820;
     window.setTimeout(() => {
       running = false;
@@ -264,11 +288,16 @@ export function renderMeasure(container, {experiment = {}, onChange, onFind, onC
       stations.querySelectorAll('fieldset').forEach(f => f.disabled = false);
       pour.removeAttribute('aria-disabled');
       pour.textContent = 'Noch einmal umschütten';
+      if (section.isConnected && window.scrollY === scrollAtPour) results.scrollIntoView({block: 'nearest'});
     }, duration);
   });
-  actions.append(pour, control('secondary activity-next', label || 'Die Spur weiterverfolgen', onContinue));
+  actions.append(pour, help);
   drawCharts(); showResult();
-  form.append(stations, help, results, actions);
+  const bench = el('div', 'activity-bench');
+  const report = el('div', 'activity-report');
+  bench.append(stations, actions);
+  report.append(results, control('secondary activity-next', label || 'Die Spur weiterverfolgen', onContinue));
+  form.append(bench, report);
   section.append(heading, form);
   container.replaceChildren(section);
 }

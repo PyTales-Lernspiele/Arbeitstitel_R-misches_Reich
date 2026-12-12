@@ -33,7 +33,7 @@ export function renderCover(container, {start, saved, resume}) {
   container.replaceChildren();
   const cover = el('section', 'cover');
   const backdrop = el('img', 'cover-art');
-  backdrop.alt = 'Im Morgenlicht liegt ein hölzernes Segelschiff vor den Speichern von Portus. Träger arbeiten am Kai.';
+  backdrop.alt = 'Im Morgenlicht liegt ein Segelschiff vor den Speichern von Portus. Zwei Männer sprechen hinter den Kornkörben am Kai.';
   backdrop.src = 'bilder/portus.webp';
   backdrop.fetchPriority = 'high';
   const inner = el('div', 'cover-inner');
@@ -43,7 +43,7 @@ export function renderCover(container, {start, saved, resume}) {
   title.append(document.createTextNode('Der fehlende'), el('em', '', 'Modius'));
   const location = el('p', 'cover-location');
   location.append(el('span', '', 'Portus & Ostia'), el('i', 'location-diamond'), el('span', '', 'um 150 n. Chr.'));
-  const pitch = el('p', 'cover-pitch', 'Zwölf Maße Weizen am Kai, neun im Speicher. Deine Mutter wartet auf das Korn. Am Flussboot wird schon das Tau gelöst.');
+  const pitch = el('p', 'cover-pitch', 'Zwölf Maße Weizen am Kai, neun im Speicher. Deine Mutter wartet auf das Korn. Wie viel kannst du beweisen, bevor das Flussboot ablegt?');
   content.append(eyebrow, title, location, pitch);
   if (saved && resume) {
     const back = el('button', 'primary cover-submit', 'Ermittlung fortsetzen');

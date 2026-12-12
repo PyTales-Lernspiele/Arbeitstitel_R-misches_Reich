@@ -120,8 +120,42 @@ class GameTest(unittest.TestCase):
         self.page.go_back()
         expect(self.page.locator("#player-name")).to_be_visible()
 
+    def test_illustrations_fit_portrait_landscape_and_desktop(self):
+        page = self.visit(touch=True)
+        self.begin()
+        # Exercise the actual scene frames, including separate images shown
+        # after a choice. On short screens an image must fit without cropping.
+        page.evaluate("""async () => {
+          const {scenes} = await import('./story.js');
+          const {scenePresentation} = await import('./visual.js');
+          const game = document.querySelector('#game');
+          for (const scene of Object.values(scenes)) {
+            scenePresentation(game, {...scene, paragraphs: []});
+            if (scene.resultArt) {
+              scenePresentation(game, {art:scene.resultArt, alt:scene.resultAlt, title:scene.title});
+            }
+          }
+          await Promise.all([...document.images].map(img => img.decode()));
+        }""")
+        for width, height in [(320, 620), (390, 844), (844, 390), (1440, 900)]:
+            with self.subTest(width=width, height=height):
+                page.set_viewport_size({"width":width, "height":height})
+                self.check_width()
+                frames = self.main.locator(".scene-plate img")
+                self.assertGreaterEqual(frames.count(), 8)
+                self.assertEqual(frames.evaluate_all("""imgs => imgs.filter(img => {
+                  const r = img.getBoundingClientRect();
+                  return !img.alt || !img.naturalWidth || r.width < 1 || r.height < 1 ||
+                    r.left < 0 || r.right > innerWidth || r.height > innerHeight ||
+                    getComputedStyle(img).objectFit !== 'contain';
+                }).map(img => img.src)"""), [])
+
     def test_keyboard_name_and_tablet(self):
         self.visit()
+        self.page.keyboard.press("Tab")
+        expect(self.page.locator(".skip")).to_be_focused()
+        self.page.keyboard.press("Enter")
+        expect(self.main).to_be_focused()
         name = self.page.get_by_label("Dein Name auf der Wachstafel")
         self.tab_to(name)
         self.page.keyboard.press("ControlOrMeta+a")
@@ -134,6 +168,9 @@ class GameTest(unittest.TestCase):
         panel = self.page.get_by_role("dialog")
         expect(panel).to_be_visible()
         expect(panel).to_contain_text("Tertia")
+        leaves = panel.locator(".tallies")
+        expect(leaves.first.locator("i")).to_have_count(12)
+        expect(leaves.last.locator("i")).to_have_count(9)
         self.page.keyboard.press("Escape")
         expect(panel).not_to_be_visible()
         expect(journal).to_be_focused()
@@ -158,7 +195,7 @@ class GameTest(unittest.TestCase):
     def test_all_route_dialogue_variants(self):
         self.visit()
         # Snapshot the words a figure actually speaks on every branch, including
-        # conditional lines. The two routes each have eight possible transcripts.
+        # conditional lines. The two routes each have twelve possible transcripts.
         transcripts = self.page.evaluate("""async () => {
           const {scenes} = await import('./story.js');
           const completed = [];
@@ -183,7 +220,7 @@ class GameTest(unittest.TestCase):
           }
           return completed;
         }""")
-        self.assertEqual(len(transcripts), 16)
+        self.assertEqual(len(transcripts), 24)
         for transcript in transcripts:
             state, picks = transcript["state"], transcript["picks"]
             words = transcript["text"]
@@ -193,15 +230,17 @@ class GameTest(unittest.TestCase):
                     self.assertNotIn("Primas Empfangszeichen", words)
                     self.assertEqual("Dama hat recht behalten" in words, picks[0] == 1)
                     self.assertEqual("Tertius jeden Satz" in words, picks[1] == 0)
+                    self.assertEqual("queueWitness" in state["flags"], picks[1] == 2)
                     self.assertEqual("Ich hab den Karren schicken lassen" in words, picks[2] == 0)
                 else:
                     possible = ["sherd", "delivery", "orderOven"]
                     self.assertNotIn("Lohntafel", words)
                     self.assertNotIn("Tertius", words)
                     self.assertEqual("Wo der Sack dich getroffen hat" in words, picks[0] == 1)
-                    self.assertEqual("Primas Empfangszeichen" in words, picks[1] == 0)
+                    self.assertEqual("Primas Empfangszeichen" in words, picks[1] != 1)
+                    self.assertEqual("ovenWitness" in state["flags"], picks[1] == 2)
                     self.assertEqual("Die Zeile für den Ersatz ist leer" in words, picks[2] == 0)
-                expected = {"counts"} | {key for key, index in zip(possible, picks) if index == 0}
+                expected = {"counts"} | {key for key, index in zip(possible, picks) if index != 1}
                 self.assertEqual(set(state["found"]), expected)
 
     def inspect_harbor(self, *, all_spots):
@@ -232,6 +271,11 @@ class GameTest(unittest.TestCase):
             expect(self.main.locator(".activity-reading")).to_have_text([
                 f"{fills[a]} Sextarii im Messbecher", f"{fills[b]} Sextarii im Messbecher",
             ])
+            amounts = [12 * fills[fill] // 16 for fill in (a, b)]
+            expect(self.main.locator(".activity-tally strong")).to_have_text(
+                [f"{amount} Modii" for amount in amounts])
+            self.assertEqual(self.main.locator(".activity-tally").evaluate_all(
+                "rows => rows.map(row => row.querySelectorAll('.is-full').length)"), amounts)
             difference = abs(fills[a] - fills[b])
             if difference:
                 expect(self.main.get_by_role("status")).to_contain_text(f"{difference} Sextarii Unterschied")
@@ -326,19 +370,30 @@ class GameTest(unittest.TestCase):
         self.investigate(route, [0, 0, 0], thorough=True)
         unique = ({"sealShip", "handoff", "orderShip"} if route == "ship"
                   else {"sherd", "delivery", "orderOven"})
-        self.check_tablet({"counts", "tracks", "cord", "rim", "level"} | unique)
+        observations = {"counts", "tracks", "cord", "rim", "level"} | unique
+        if route == "ship":
+            observations.add("portion")
+        self.check_tablet(observations)
         found = self.main.get_by_role("checkbox").evaluate_all("(boxes) => boxes.map(b => b.value)")
-        self.assertEqual(set(found), {"counts", "tracks", "cord", "rim", "level"} | unique)
+        self.assertEqual(set(found), observations)
+        if route == "ship":
+            self.link("way", ["portion", "sealShip"], "Ein Einwand")
+            self.link("vessels", ["portion", "rim"], "Gleich groß")
         self.link("vessels", ["counts", "tracks", "rim"])
         expect(self.main.get_by_role("status")).to_contain_text("zwei")
         self.page.reload()
         expect(self.main.locator("input[value='rim']")).to_be_checked()
-        expect(self.main.locator(".board-records")).not_to_be_visible()
+        if route == "ship":
+            expect(self.main.locator(".board-records li")).to_have_count(1)
+            expect(self.main.locator(".board-records")).to_contain_text("Neun im Versuch")
+        else:
+            expect(self.main.locator(".board-records")).not_to_be_visible()
         self.link("vessels", ["counts", "rim"])
         expect(self.main.get_by_role("status")).to_contain_text("Rand")
         self.link("way", ["counts", "handoff" if route == "ship" else "delivery"])
         self.link("order", ["counts", "orderShip" if route == "ship" else "orderOven"])
         self.activate(self.main.locator(".board-finish"))
+        expect(self.main.locator("input[value=quarter]")).to_have_count(0)
         verdict = self.page.context.storage_state()
         outcomes = set()
         for record in ["counts", "way", "order", "both"]:
@@ -366,6 +421,28 @@ class GameTest(unittest.TestCase):
         self.page.reload()
         expect(self.page.locator("#player-name")).to_have_value("Livia")
 
+    def test_measurement_remains_a_guess_without_witnesses(self):
+        self.visit(touch=True)
+        self.begin()
+        self.activate(self.main.locator("[data-action=harbor]"))
+        self.inspect_harbor(all_spots=False)
+        self.set_fill("Linkes", "Unter Rand")
+        self.activate(self.main.locator(".activity-pour"))
+        self.activate(self.main.locator(".activity-next"))
+        self.activate(self.main.locator("[data-route=store]"))
+        self.story_path("store", [1, 1, 1])
+        self.page.reload()
+        self.check_tablet({"counts", "tracks", "portion"})
+        self.link("way", ["counts", "portion"], "Die Rechnung geht auf")
+        expect(self.main.locator(".board-records")).not_to_be_visible()
+        self.activate(self.main.locator(".board-finish"))
+        text = self.sign("counts", "crew", "quarter")
+        self.assertIn("Gute Rechnung", text)
+        self.assertIn("bei jeder Füllung ein Viertel", text)
+        self.assertNotIn("Primas Aussage", text)
+        self.page.reload()
+        self.assertEqual(text, self.main.inner_text())
+
     def test_missing_evidence_and_counterobservation(self):
         self.visit()
         self.investigate("ship", [1, 1, 1])
@@ -392,6 +469,75 @@ class GameTest(unittest.TestCase):
         text = self.sign("counts", "sabina", "mistake")
         for unavailable in ["Primas Empfangszeichen", "Dama", "Tertius", "Das Zeichen am Brotkorb"]:
             self.assertNotIn(unavailable, text)
+
+    def test_present_evidence_and_switch_routes(self):
+        self.visit(touch=True)
+        self.begin()
+        self.activate(self.main.locator("[data-action=harbor]"))
+        self.inspect_harbor(all_spots=True)
+        self.activate(self.main.locator(".activity-next"))
+        self.activate(self.main.locator("[data-route=ship]"))
+        for route, clue, proof, order, echo in [
+                ("ship", "sealShip", "handoff", "orderShip", "seinen Platz"),
+                ("store", "sherd", "delivery", "orderOven", "Ich lese vor")]:
+            with self.subTest(route=route):
+                self.activate(self.main.locator(".choice").first)
+                self.continue_after_choice()
+                self.activate(self.main.locator(".interview summary"))
+                self.activate(self.main.locator("[data-clue=counts]"))
+                extra = self.main.locator(".joint-choice")
+                expect(extra).not_to_be_visible()
+                self.activate(self.main.locator(f"[data-clue={clue}]"))
+                expect(extra).to_be_visible()
+                self.page.reload()
+                expect(extra).to_be_visible()
+                self.activate(extra)
+                self.continue_after_choice()
+                self.activate(self.main.locator(".choice").first)
+                self.continue_after_choice()
+                self.check_tablet({"counts", "tracks", "cord", "rim", clue, proof, order})
+                self.link("way", [clue, proof], "Weg ist belegt")
+                self.link("order", [proof, order], "Auftrag ist belegt")
+                self.page.reload()
+                self.activate(self.main.locator(".board-finish"))
+                text = self.sign("both", "sabina")
+                self.assertIn(echo, text)
+                if route == "ship":
+                    self.activate(self.main.locator("[data-action=replay]"))
+                    self.activate(self.page.locator("[data-action=other-route]"))
+                    self.page.reload()
+                    self.check_tablet({"counts", "tracks", "cord", "rim"})
+                    expect(self.main).to_contain_text("Neun unter dem Dach")
+
+    def test_investigation_without_a_matching_clue(self):
+        self.visit(keyboard=True)
+        self.begin()
+        self.activate(self.main.locator("[data-action=harbor]"))
+        self.activate(self.main.locator(".activity-pin").first)
+        self.activate(self.main.locator(".activity-next"))
+        self.activate(self.main.locator(".activity-next"))
+        self.activate(self.main.locator("[data-route=ship]"))
+        self.activate(self.main.locator(".choice").last)
+        self.continue_after_choice()
+        self.activate(self.main.locator(".interview summary"))
+        self.activate(self.main.locator("[data-clue=cord]"))
+        expect(self.main.locator(".answer")).to_contain_text("Wolle")
+        expect(self.main.locator(".joint-choice")).not_to_be_visible()
+        expect(self.main.locator("[data-clue]")).to_have_count(2)
+        self.check_width()
+        # An erroneous saved list of clues or prompts cannot produce unseen
+        # testimony, expose another route's interview or unlock a choice.
+        self.page.evaluate("""() => {
+          const key = 'pytales:modius:ermittlung:v1';
+          const raw = JSON.parse(localStorage.getItem(key));
+          raw.found.push('sealShip', 'delivery', 'sherd', 'orderOven');
+          raw.shown.push('sealShip', 'sherd', 'tracks');
+          localStorage.setItem(key, JSON.stringify(raw));
+        }""")
+        self.page.reload()
+        expect(self.main.locator(".joint-choice")).not_to_be_visible()
+        expect(self.main.locator("[data-clue]")).to_have_count(2)
+        self.check_tablet({"counts", "cord"})
 
     def test_bad_save_allows_a_fresh_start(self):
         self.visit()
